@@ -284,10 +284,11 @@ impl LocalFit {
         let inverse_bandwidth = 1.0 / bandwidth;
 
         // Only the bandwidth depends on distance order. Scan the original
-        // observations for R's reduction order, including all boundary ties.
+        // observations for R's reduction order. Exclude boundary ties before
+        // multiplying by the reciprocal can round their scaled distance below 1.
         for point in &self.points {
             let distance = (point.x - x0).abs();
-            if distance > bandwidth {
+            if distance >= bandwidth {
                 continue;
             }
             let scaled_distance = if inverse_bandwidth.is_finite() {
@@ -319,10 +320,12 @@ impl LocalFit {
             return Err(LocfitError::SingularFit);
         }
 
-        match wls::weighted_polynomial_coefficients(&z, &y, &weights, degree) {
-            Ok(coefficients) => Ok((coefficients[0], coefficients[1])),
-            Err(error) => Err(error),
-        }
+        // Keep the pivot test independent of predictor and weight units. In
+        // particular, the fourth moment of small offsets can look singular.
+        let scale = if degree > 0 { normalize(&mut z) } else { 1.0 };
+        normalize(&mut weights);
+        let coefficients = wls::weighted_polynomial_coefficients(&z, &y, &weights, degree)?;
+        Ok((coefficients[0], coefficients[1] / scale))
     }
 
     fn minimum_neighbors_for_prediction(&self, degree: usize, n: usize) -> usize {
@@ -351,6 +354,21 @@ impl LocalFit {
         }
         Ok((weighted_y_sum / weight_sum, 0.0))
     }
+}
+
+/// Divide by the largest magnitude, retaining observation order.
+fn normalize(values: &mut [f64]) -> f64 {
+    let scale = values.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+    if scale == 0.0 || !scale.is_finite() {
+        return 1.0;
+    }
+    let inverse = 1.0 / scale;
+    if inverse.is_finite() {
+        values.iter_mut().for_each(|v| *v *= inverse);
+    } else {
+        values.iter_mut().for_each(|v| *v /= scale);
+    }
+    scale
 }
 
 fn select_bandwidth(distances: &mut [f64], neighbors: usize) -> f64 {

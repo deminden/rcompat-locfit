@@ -1,5 +1,5 @@
 use super::assert_close;
-use rcompat_locfit::{LocalFit, LocalRegressionConfig, PredictionMethod};
+use rcompat_locfit::{LocalFit, LocalRegressionConfig, LocfitError, PredictionMethod};
 
 #[test]
 fn generic_constant_fit_predicts_constant() {
@@ -91,4 +91,71 @@ fn generic_quadratic_fit_predicts_quadratic_near_training_range() {
     };
     let fit = LocalFit::fit(&x, &y, None, config).unwrap();
     assert_close(fit.predict_one(0.5).unwrap(), 3.125, 1e-10);
+}
+
+#[test]
+fn changing_predictor_units_keeps_the_quadratic_and_rescales_the_slope() {
+    let t = [-3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0];
+    let y = t.map(|v| v * v);
+    for unit in [1.0, 1e-4, 1e-7, 1e4] {
+        let x = t.map(|v| v * unit);
+        let config = LocalRegressionConfig {
+            alpha: 1.0,
+            ..LocalRegressionConfig::default()
+        };
+        let fit = LocalFit::fit(&x, &y, None, config).unwrap();
+        let (value, slope) = fit.predict_one_with_derivative(0.5 * unit).unwrap();
+        assert_close(value, 0.25, 1e-12);
+        assert_close(slope * unit, 1.0, 1e-12);
+    }
+}
+
+#[test]
+fn a_common_weight_factor_does_not_make_a_line_singular() {
+    let x = [-2.0, -1.0, 0.0, 1.0, 2.0];
+    let y = x.map(|v| 2.0 * v + 1.0);
+    let weights = [1e-15, 2e-15, 3e-15, 4e-15, 5e-15];
+    let config = LocalRegressionConfig {
+        alpha: 1.0,
+        degree: 1,
+        allow_degree_downgrade: false,
+        ..LocalRegressionConfig::default()
+    };
+    let fit = LocalFit::fit(&x, &y, Some(&weights), config).unwrap();
+    let (value, slope) = fit.predict_one_with_derivative(0.25).unwrap();
+    assert_close(value, 1.5, 1e-12);
+    assert_close(slope, 2.0, 1e-12);
+}
+
+#[test]
+fn points_exactly_at_the_bandwidth_have_zero_weight() {
+    // 49 * (1 / 49) rounds just below 1, but the tricube weight is still zero.
+    let x = [-49.0, 49.0, 49.0];
+    let config = LocalRegressionConfig {
+        degree: 0,
+        ..LocalRegressionConfig::default()
+    };
+    let fit = LocalFit::fit(&x, &[1.0; 3], None, config).unwrap();
+    assert_eq!(fit.predict_one(0.0), Err(LocfitError::SingularFit));
+}
+
+#[test]
+fn large_weights_do_not_hide_a_rank_deficient_quadratic() {
+    // x = 4 is on the boundary, leaving only two distinct predictors.
+    let x = [1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 4.0];
+    let weights = [1e12, 2e12, 3e12, 4e12, 5e12, 6e12, 7e12];
+    for allow_degree_downgrade in [false, true] {
+        let config = LocalRegressionConfig {
+            alpha: 1.0,
+            allow_degree_downgrade,
+            ..LocalRegressionConfig::default()
+        };
+        let fit = LocalFit::fit(&x, &x, Some(&weights), config).unwrap();
+        let result = fit.predict_one(1.375);
+        if allow_degree_downgrade {
+            assert_close(result.unwrap(), 1.375, 1e-12);
+        } else {
+            assert_eq!(result, Err(LocfitError::SingularFit));
+        }
+    }
 }
