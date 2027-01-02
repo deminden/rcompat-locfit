@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.2 — 2027-01-02
+
+- Direct predictions no longer depend on the units of the predictor or the weights. A predictor in small units
+  could lose its quadratic term, and large weights could hide a singular fit. As in R locfit, points
+  exactly at the bandwidth have no weight. Thanks to @cheezeeerd (#2).
+- The mean of tied observations stays finite and accurate with very large or very small weights.
+  Thanks to @cheezeeerd (#3).
+- Ordinary direct predictions can change in their last digits. All reference predictions and the DESeq2
+  trend are bit-identical to 0.2.1.
+
 ## 0.2.1 — 2026-12-27
 
 - Find the bandwidth of a local fit by selection instead of two sorts, so direct predictions are several times

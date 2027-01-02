@@ -1,6 +1,6 @@
 # rcompat-locfit
 
-**Version 0.2.1** — pure Rust one-dimensional local regression for the local dispersion trend used
+**Version 0.2.2** — pure Rust one-dimensional local regression for the local dispersion trend used
 by DESeq2. This clean-room implementation uses **R 4.6.2** as its numerical
 reference. It has no R runtime dependency and contains no code copied or
 translated from locfit or DESeq2.
