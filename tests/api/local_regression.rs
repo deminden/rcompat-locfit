@@ -37,6 +37,38 @@ fn degree_downgrade_reselects_the_bandwidth() {
 }
 
 #[test]
+fn zero_bandwidth_mean_survives_extreme_weights() {
+    let x = [0., 0., 0., 0., 0., 1.];
+    let y = [0.1, 0.2, 0.3, 0.4, 0.5, 7.0];
+    // The last point has a different predictor and must not affect the mean.
+    for scale in [f64::from_bits(1), 1.0, f64::MAX / 4.0] {
+        let weights = [scale, scale, scale, scale, 2.0 * scale, 1.0];
+        let fit = LocalFit::fit(&x, &y, Some(&weights), LocalRegressionConfig::default()).unwrap();
+        let (value, slope) = fit.predict_one_with_derivative(0.0).unwrap();
+        assert_close(value, 1.0 / 3.0, 1e-15);
+        assert_eq!(slope, 0.0);
+    }
+}
+
+#[test]
+fn zero_bandwidth_mean_can_have_a_finite_result_even_if_the_sum_overflows() {
+    let x = [0.0; 3];
+    let y = [f64::MAX; 3];
+    let fit = LocalFit::fit(&x, &y, None, LocalRegressionConfig::default()).unwrap();
+    assert_eq!(fit.predict_one(0.0), Ok(f64::MAX));
+}
+
+#[test]
+fn tiny_weights_can_still_carry_a_large_response() {
+    let x = [0.0; 3];
+    let y = [1e-200, 1e300, 1e-300];
+    let weights = [1e200, 1e-300, 1e-300];
+    let fit = LocalFit::fit(&x, &y, Some(&weights), LocalRegressionConfig::default()).unwrap();
+    // The first two weighted responses both equal one.
+    assert_close(fit.predict_one(0.0).unwrap() * 1e200, 2.0, 1e-14);
+}
+
+#[test]
 fn generic_linear_fit_predicts_line() {
     let x = [-3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0];
     let y: Vec<_> = x.iter().map(|&x| 2.0 * x + 1.5).collect();

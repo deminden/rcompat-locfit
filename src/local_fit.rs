@@ -340,19 +340,48 @@ impl LocalFit {
     }
 
     fn zero_distance_weighted_mean(&self, x0: f64) -> Result<(f64, f64), LocfitError> {
+        let tied = self.points.iter().filter(|point| point.x == x0);
         let mut weight_sum = 0.0;
         let mut weighted_y_sum = 0.0;
-        for point in &self.points {
-            if point.x == x0 {
-                weight_sum += point.weight;
-                weighted_y_sum += point.weight * point.y;
-            }
+        let mut underflow = false;
+        for point in tied.clone() {
+            let product = point.weight * point.y;
+            underflow |= point.y != 0.0 && product.abs() < f64::MIN_POSITIVE;
+            weight_sum += point.weight;
+            weighted_y_sum += product;
         }
 
         if weight_sum <= 0.0 {
             return Err(LocfitError::SingularFit);
         }
-        Ok((weighted_y_sum / weight_sum, 0.0))
+        let mean = weighted_y_sum / weight_sum;
+        if weight_sum.is_normal() && mean.is_finite() && !underflow {
+            return Ok((mean, 0.0));
+        }
+
+        // Scale the weights and their products separately. A very small
+        // weight can still make a significant contribution for a large y.
+        let largest = tied.clone().map(|p| p.weight).fold(0.0, f64::max);
+        let terms = tied.map(|p| {
+            let weight = p.weight / largest;
+            let product = p.weight * p.y;
+            let term = if !weight.is_normal() && product.is_normal() {
+                product / largest
+            } else {
+                weight * p.y
+            };
+            (weight, term)
+        });
+        let scale = terms.clone().map(|(_, t)| t.abs()).fold(0.0, f64::max);
+        if scale == 0.0 {
+            return Ok((0.0, 0.0));
+        }
+        let (mut total, mut sum) = (0.0, 0.0);
+        for (weight, term) in terms {
+            total += weight;
+            sum += term / scale;
+        }
+        Ok((sum / total * scale, 0.0))
     }
 }
 
